@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>캐시 직접 사상 (Direct Mapping)</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #f8fafc;
+      color: #1e293b;
+      padding: 16px;
+    }
+
+    .app {
+      max-width: 720px;
+      margin: 0 auto;
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 14px;
+      padding: 20px;
+      box-shadow: 0 4px 14px rgba(15, 23, 42, 0.05);
+    }
+
+    .header h2 {
+      font-size: 18px;
+      margin-bottom: 6px;
+    }
+
+    .header p {
+      font-size: 13px;
+      color: #475569;
+      margin-bottom: 14px;
+    }
+
+    .header code {
+      background: #eff6ff;
+      color: #1d4ed8;
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-weight: 600;
+    }
+
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 16px;
+      flex-wrap: wrap;
+    }
+
+    .btn {
+      padding: 6px 12px;
+      border: 1px solid #cbd5e1;
+      background: #fff;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .btn.primary {
+      background: #2563eb;
+      color: #fff;
+      border-color: #2563eb;
+    }
+
+    .badge {
+      margin-left: auto;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 5px 10px;
+      border-radius: 999px;
+      background: #f1f5f9;
+      color: #334155;
+    }
+
+    .badge.hit {
+      background: #dcfce7;
+      color: #166534;
+    }
+
+    .badge.miss {
+      background: #fee2e2;
+      color: #991b1b;
+    }
+
+    .badge.load {
+      background: #dbeafe;
+      color: #1e40af;
+    }
+
+    .board {
+      display: grid;
+      grid-template-columns: 1fr 110px 1fr;
+      gap: 12px;
+      align-items: center;
+    }
+
+    .panel {
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      padding: 12px;
+      background: #f8fafc;
+    }
+
+    .panel h3 {
+      font-size: 13px;
+      color: #334155;
+      margin-bottom: 10px;
+      text-align: center;
+    }
+
+    .list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      font-size: 12px;
+      font-weight: 600;
+      transition: all 0.25s ease;
+    }
+
+    .mem-item {
+      cursor: pointer;
+    }
+
+    .mem-item:hover {
+      border-color: #2563eb;
+      background: #eff6ff;
+    }
+
+    .mem-item.active {
+      border-color: #2563eb;
+      background: #dbeafe;
+      transform: translateX(4px);
+    }
+
+    .cache-item.hit {
+      border-color: #16a34a;
+      background: #dcfce7;
+    }
+
+    .cache-item.miss {
+      border-color: #dc2626;
+      background: #fee2e2;
+    }
+
+    .tag {
+      font-size: 11px;
+      color: #64748b;
+      font-weight: 500;
+    }
+
+    .arrow-area {
+      text-align: center;
+    }
+
+    .flow-text {
+      font-size: 11px;
+      font-weight: 700;
+      color: #1d4ed8;
+      margin-bottom: 4px;
+      min-height: 28px;
+      white-space: pre-line;
+    }
+
+    .arrow {
+      font-size: 24px;
+      color: #2563eb;
+    }
+
+    @media (max-width: 560px) {
+      .board {
+        grid-template-columns: 1fr;
+      }
+      .arrow {
+        transform: rotate(90deg);
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="header">
+      <h2>캐시 직접 사상 (Direct Mapping)</h2>
+      <p>공식: <code>캐시 라인 = 메모리 블록 번호 mod 4</code> — 블록을 클릭하거나 자동 재생을 확인하세요.</p>
+    </div>
+
+    <div class="controls">
+      <button id="toggleAutoBtn" class="btn primary">자동 재생 중지</button>
+      <button id="resetBtn" class="btn">초기화</button>
+      <span id="statusBadge" class="badge">대기 중</span>
+    </div>
+
+    <div class="board">
+      <div class="panel">
+        <h3>주기억장치 (Main Memory)</h3>
+        <div id="memoryList" class="list"></div>
+      </div>
+
+      <div class="arrow-area">
+        <div id="flowText" class="flow-text">블록 선택</div>
+        <div class="arrow">➔</div>
+      </div>
+
+      <div class="panel">
+        <h3>캐시 메모리 (Cache, 4라인)</h3>
+        <div id="cacheList" class="list"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const MEMORY_COUNT = 8;
+    const CACHE_SIZE = 4;
+    const DEMO_SEQUENCE = [0, 1, 2, 0, 4, 5, 1, 6, 4];
+
+    let cache = Array(CACHE_SIZE).fill(null);
+    let autoPlaying = true;
+    let seqIdx = 0;
+    let timer = null;
+
+    const memoryListEl = document.getElementById("memoryList");
+    const cacheListEl = document.getElementById("cacheList");
+    const statusBadgeEl = document.getElementById("statusBadge");
+    const flowTextEl = document.getElementById("flowText");
+    const toggleAutoBtn = document.getElementById("toggleAutoBtn");
+    const resetBtn = document.getElementById("resetBtn");
+
+    function render(activeMem = null, highlightLine = null, state = "") {
+      memoryListEl.innerHTML = "";
+      for (let i = 0; i < MEMORY_COUNT; i++) {
+        const div = document.createElement("div");
+        div.className = "item mem-item" + (activeMem === i ? " active" : "");
+        div.innerHTML = `<span>블록 B${i}</span><span class="tag">${i} mod 4 = L${i % CACHE_SIZE}</span>`;
+        div.onclick = () => {
+          stopAuto();
+          accessBlock(i);
+        };
+        memoryListEl.appendChild(div);
+      }
+
+      cacheListEl.innerHTML = "";
+      for (let line = 0; line < CACHE_SIZE; line++) {
+        const block = cache[line];
+        const div = document.createElement("div");
+        let cls = "item cache-item";
+        if (highlightLine === line && state) cls += ` ${state}`;
+        div.className = cls;
+        div.innerHTML = `<span>라인 L${line}</span><span class="tag">${block !== null ? "B" + block : "비어 있음"}</span>`;
+        cacheListEl.appendChild(div);
+      }
+    }
+
+    function accessBlock(blockNum) {
+      const line = blockNum % CACHE_SIZE;
+      const current = cache[line];
+
+      if (current === blockNum) {
+        statusBadgeEl.className = "badge hit";
+        statusBadgeEl.textContent = `HIT! (B${blockNum} 이미 L${line}에 있음)`;
+        flowTextEl.textContent = `B${blockNum} → L${line}\n캐시 적중`;
+        render(blockNum, line, "hit");
+      } else if (current === null) {
+        cache[line] = blockNum;
+        statusBadgeEl.className = "badge load";
+        statusBadgeEl.textContent = `MISS → 적재 (B${blockNum} → L${line})`;
+        flowTextEl.textContent = `B${blockNum} → L${line}\n빈 칸에 저장`;
+        render(blockNum, line, "hit");
+      } else {
+        cache[line] = blockNum;
+        statusBadgeEl.className = "badge miss";
+        statusBadgeEl.textContent = `Conflict Miss! (B${current} 교체 → B${blockNum})`;
+        flowTextEl.textContent = `B${current} 밀려남\nB${blockNum} → L${line}`;
+        render(blockNum, line, "miss");
+      }
+    }
+
+    function startAuto() {
+      if (timer) clearInterval(timer);
+      autoPlaying = true;
+      toggleAutoBtn.textContent = "자동 재생 중지";
+      timer = setInterval(() => {
+        accessBlock(DEMO_SEQUENCE[seqIdx]);
+        seqIdx = (seqIdx + 1) % DEMO_SEQUENCE.length;
+      }, 1600);
+    }
+
+    function stopAuto() {
+      autoPlaying = false;
+      toggleAutoBtn.textContent = "자동 재생 시작";
+      if (timer) {
+        clearInterval(timer);
+        timer = null;
+      }
+    }
+
+    toggleAutoBtn.onclick = () => (autoPlaying ? stopAuto() : startAuto());
+
+    resetBtn.onclick = () => {
+      cache = Array(CACHE_SIZE).fill(null);
+      seqIdx = 0;
+      statusBadgeEl.className = "badge";
+      statusBadgeEl.textContent = "초기화됨";
+      flowTextEl.textContent = "블록 선택";
+      render();
+    };
+
+    render();
+    startAuto();
+  </script>
+</body>
+</html>
